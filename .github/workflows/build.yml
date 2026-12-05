@@ -1,0 +1,32 @@
+# Builds one-file apps for Windows and macOS when you push a tag like v1.0.0.
+# UNTESTED: written without a Windows machine; run it once on a test tag and try the .exe on a clean PC.
+# Unsigned Windows .exe files trigger a "Windows protected your PC" (SmartScreen) warning: buy a code-signing
+# certificate and sign the file before giving it to clinics (see ONBOARDING.md).
+name: build
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+jobs:
+  build:
+    strategy:
+      matrix:
+        os: [windows-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: { python-version: "3.12" }
+      - run: python -m pip install -r requirements.txt pyinstaller
+      - run: python -m unittest tests
+      - name: Package
+        shell: bash
+        run: |
+          SEP=":"; [ "$RUNNER_OS" = "Windows" ] && SEP=";"
+          ADD="--add-data LICENSE.txt${SEP}."
+          [ -f update_key.pub ] && ADD="$ADD --add-data update_key.pub${SEP}."
+          pyinstaller --onefile --noconsole --collect-submodules keyring --hidden-import keyring.backends --name HIPAA-Audit-Prep $ADD launcher.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: HIPAA-Audit-Prep-${{ runner.os }}
+          path: dist/*
