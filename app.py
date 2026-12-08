@@ -29,6 +29,11 @@ IP_FAIL_LIMIT, IP_WINDOW = 30, 600   # failed logins per client address per 10 m
 ROLES = ("admin", "editor", "viewer")
 
 # ---- generic entities: name -> (title, fields). type: text|date|select|int|area(encrypted)
+EVIDENCE_MAX = 5 << 20          # 5 MB per file
+EVIDENCE_PER_RECORD = 10
+EVIDENCE_TYPES = {"pdf": ("application/pdf", b"%PDF-"), "png": ("image/png", b"\x89PNG\r\n\x1a\n"), "jpg": ("image/jpeg", b"\xff\xd8\xff"),
+                  "jpeg": ("image/jpeg", b"\xff\xd8\xff"), "txt": ("text/plain; charset=utf-8", b""), "csv": ("text/csv; charset=utf-8", b"")}
+IMPORTABLE = ("assets", "baas", "workforce", "tasks")
 NO_DELETE = {"incidents", "baas", "workforce", "drills"}
 VENDOR_TYPES = ["Practice management / EHR software", "Cloud backup service", "Email / office suite (Microsoft 365, Google Workspace, etc.)",
                 "IT support / managed service provider", "Billing / claims clearinghouse", "Dental lab or imaging center", "Answering / call service",
@@ -217,6 +222,7 @@ def create_app(data_dir=None, update_key=None):
     def guard():
         if request.endpoint == "static": return
         if request.method == "POST":
+            if request.endpoint == "evidence_upload": request.max_content_length = EVIDENCE_MAX + (1 << 16)
             sent = request.form.get("csrf", "")
             if not hmac.compare_digest(sent, session.get("csrf", "x")):
                 abort(400, "Bad or missing CSRF token. Reload the page.")
@@ -520,7 +526,7 @@ def create_app(data_dir=None, update_key=None):
             ("Add your team", staff > 0, f"{staff} added", url_for("start") + "#staff"),
             ("List your vendors", n("SELECT COUNT(*) FROM baas") > 0, f"{n('SELECT COUNT(*) FROM baas')} listed", url_for("start") + "#vendors"),
             ("List your devices", n("SELECT COUNT(*) FROM assets") > 0, f"{n('SELECT COUNT(*) FROM assets')} listed", url_for("start") + "#devices"),
-            ("Answer the risk analysis", answered == len(aq), f"{answered} of {len(aq)}", url_for("risk", first=1)),
+            ("Answer the risk analysis", answered == len(aq), f"{answered} of {len(aq)}", url_for("risk")),
             ("Adopt your policies", pols >= len(app.content["policies"]), f"{pols} of {len(app.content['policies'])}", url_for("policies")),
             ("Record staff training", staff > 0 and trained == staff, f"{trained} of {staff}", url_for("elist", name="workforce")),
             ("Test a backup", n("SELECT COUNT(*) FROM drills WHERE result='Pass'") > 0, "", url_for("elist", name="drills")),
@@ -582,7 +588,9 @@ def create_app(data_dir=None, update_key=None):
         score, F = findings()
         ans = answers(); aq = active_questions()
         prop = [q for q in aq if q[5] and (q[0] not in ans or ans[q[0]]["status"] in ("No", "Partial"))]
-        return render_template("dashboard.html", score=score, findings=F, nprop=len(prop), nq=len(aq), review=setting("pending_review"), cver=app.content["version"], steps=progress() if session["role"] != "viewer" else [])
+        hist, prev = record_score(score, sum(1 for f in F if f[0] == "high"), sum(1 for f in F if f[0] == "med"))
+        t0 = date.today(); soon = [i for i in due_items() if (i[0] - t0).days <= 30][:6]
+        return render_template("dashboard.html", hist=hist, prev=prev, soon=soon, t=t0, score=score, findings=F, nprop=len(prop), nq=len(aq), review=setting("pending_review"), cver=app.content["version"], steps=progress() if session["role"] != "viewer" else [])
 
     @app.route("/risk", methods=["GET", "POST"])
     def risk():
@@ -599,9 +607,11 @@ def create_app(data_dir=None, update_key=None):
             return redirect(url_for("risk"))
         ans = {k: (v["status"], dec(v["notes"])) for k, v in answers().items()}
         gs = groups()
+        allq = {q[0] for q in active_questions()}
+        n_all, n_done = len(allq), len([k for k in ans if k in allq])
         if request.args.get("first"):
             gs = [(s, [q for q in qs if q[4] == 3]) for s, qs in gs]; gs = [(s, qs) for s, qs in gs if qs]
-        return render_template("risk.html", groups=gs, ans=ans, first=bool(request.args.get("first")))
+        return render_template("risk.html", groups=gs, ans=ans, first=bool(request.args.get("first")), n_all=n_all, n_done=n_done)
 
     @app.route("/policies")
     def policies():
@@ -648,7 +658,7 @@ def create_app(data_dir=None, update_key=None):
     def elist(name):
         title, fields = ent(name)
         rows = [row_view(name, r) for r in db().execute(f"SELECT * FROM {name} ORDER BY id DESC")]
-        return render_template("list.html", name=name, title=title, fields=[f for f in fields if f[2] != "area"], rows=rows)
+        return render_template("list.html", importable=name in IMPORTABLE, name=name, title=title, fields=[f for f in fields if f[2] != "area"], rows=rows)
 
     @app.route("/e/<name>/new", methods=["GET", "POST"])
     @app.route("/e/<name>/<int:rid>", methods=["GET", "POST"])
@@ -688,8 +698,204 @@ def create_app(data_dir=None, update_key=None):
         if name in NO_DELETE:
             flash("Compliance records must be retained for at least 6 years (45 CFR 164.316(b)(2)). Edit or close the record instead of deleting it.")
             return redirect(url_for("elist", name=name))
-        db().execute(f"DELETE FROM {name} WHERE id=?", (rid,)); db().commit()
+        db().execute(f"DELETE FROM {name} WHERE id=?", (rid,)); db().execute("DELETE FROM evidence WHERE entity=? AND rid=?", (name, rid)); db().commit()
         audit(f"{name}_deleted", f"id={rid}"); return redirect(url_for("elist", name=name))
+
+
+    # ---------------- deadlines, score history, evidence, CSV import
+    def _d(s):
+        try: return date.fromisoformat(s) if s else None
+        except ValueError: return None
+
+    def due_items():
+        """Everything with a date attached: (due, label, url, group). Overdue items have due < today."""
+        t, out = date.today(), []
+        r = db().execute("SELECT MAX(updated) m FROM answers").fetchone()["m"]
+        out.append(((_d(r) + timedelta(days=365)) if _d(r) else t, "Review the annual risk analysis", url_for("risk"), "Assess"))
+        adopted = {x["key"]: x for x in db().execute("SELECT * FROM policies")}
+        for k, (title, *_x) in app.content["policies"].items():
+            p = adopted.get(k)
+            if p and p["adopted_on"]:
+                base = _d(p["reviewed_on"] or p["adopted_on"])
+                if base: out.append((base + timedelta(days=365), f"Review policy: {title}", url_for("policy", key=k), "Policies"))
+        for x in db().execute("SELECT * FROM workforce WHERE access_revoked_on IS NULL OR access_revoked_on=''"):
+            lt = _d(x["last_training"])
+            out.append(((lt + timedelta(days=365)) if lt else t, f"HIPAA training: {x['name']}", url_for("eform", name="workforce", rid=x["id"]), "Training"))
+        for x in db().execute("SELECT * FROM baas"):
+            if _d(x["renew_on"]): out.append((_d(x["renew_on"]), f"Review BAA: {x['vendor']}", url_for("eform", name="baas", rid=x["id"]), "Vendors"))
+        passes = [_d(x["performed_on"]) for x in db().execute("SELECT performed_on FROM drills WHERE result='Pass'") if _d(x["performed_on"])]
+        out.append(((max(passes) + timedelta(days=365)) if passes else t, "Backup / contingency test", url_for("elist", name="drills"), "Continuity"))
+        lb = _d(setting("last_backup"))
+        out.append(((lb + timedelta(days=30)) if lb else t, "Make an encrypted backup of this program's data", url_for("backup_view"), "Continuity"))
+        for x in db().execute("SELECT * FROM tasks WHERE status<>'Done'"):
+            if _d(x["due_on"]): out.append((_d(x["due_on"]), f"Task: {x['title']}", url_for("eform", name="tasks", rid=x["id"]), "Tasks"))
+        days = min(60, state()["breach"].get("individual_days", 60))
+        for x in db().execute("SELECT * FROM incidents WHERE status='Open'"):
+            if _d(x["discovered_on"]) and not x["notified_on"] and x["assessment"] != "Low probability of compromise":
+                out.append((_d(x["discovered_on"]) + timedelta(days=days), f"Patient notification deadline (incident {x['discovered_on']})", url_for("eform", name="incidents", rid=x["id"]), "Incidents"))
+        return sorted(out, key=lambda i: i[0])
+
+    def record_score(score, hi, md):
+        d = db(); t = date.today().isoformat()
+        d.execute("INSERT OR REPLACE INTO score_history VALUES(?,?,?,?)", (t, score, hi, md)); d.commit()
+        rows = d.execute("SELECT * FROM score_history ORDER BY day DESC LIMIT 24").fetchall()[::-1]
+        prev = [r for r in rows if r["day"] < t]
+        return rows, (prev[-1] if prev else None)
+
+    @app.route("/deadlines")
+    def deadlines():
+        t = date.today(); items = due_items()
+        buckets = [("Overdue", "high", [i for i in items if i[0] < t]),
+                   ("Next 30 days", "med", [i for i in items if 0 <= (i[0] - t).days <= 30]),
+                   ("Next 90 days", "", [i for i in items if 30 < (i[0] - t).days <= 90]),
+                   ("Later this year", "", [i for i in items if 90 < (i[0] - t).days <= 400])]
+        return render_template("deadlines.html", buckets=buckets, t=t)
+
+    @app.route("/deadlines.ics")
+    def deadlines_ics():
+        def esc(s): return s.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", " ").replace("\r", "")
+        prac = setting("practice", "Practice")
+        lines = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//HIPAA Audit Prep//EN", "CALSCALE:GREGORIAN"]
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        for due, label, _u, grp in due_items():
+            due = max(due, date.today())
+            uid = hashlib.sha256(f"{label}|{grp}".encode()).hexdigest()[:24] + "@hipaa-audit-prep"
+            lines += ["BEGIN:VEVENT", f"UID:{uid}", f"DTSTAMP:{stamp}", f"DTSTART;VALUE=DATE:{due.strftime('%Y%m%d')}",
+                      f"DTEND;VALUE=DATE:{(due + timedelta(days=1)).strftime('%Y%m%d')}", f"SUMMARY:{esc(prac + ': ' + label)}",
+                      "BEGIN:VALARM", "ACTION:DISPLAY", "TRIGGER:-P7D", f"DESCRIPTION:{esc(label)}", "END:VALARM", "END:VEVENT"]
+        lines.append("END:VCALENDAR")
+        audit("deadlines_exported")
+        return Response("\r\n".join(lines) + "\r\n", mimetype="text/calendar", headers={"Content-Disposition": 'attachment; filename="hipaa-deadlines.ics"', "Cache-Control": "no-store"})
+
+    @app.route("/findings/task", methods=["POST"])
+    @role_required("admin", "editor")
+    def finding_task():
+        msg = request.form.get("msg", "").strip()[:200]
+        if not msg or looks_like_phi(msg): abort(400)
+        title = "Fix: " + msg
+        if db().execute("SELECT 1 FROM tasks WHERE title=? AND status<>'Done'", (title,)).fetchone():
+            flash("There is already an open task for that item.")
+        else:
+            rid = db().execute("INSERT INTO tasks(title,owner,due_on,status,notes) VALUES(?,?,?,?,?)",
+                               (title, "", (date.today() + timedelta(days=30)).isoformat(), "Open", "")).lastrowid
+            db().commit(); audit("tasks_saved", f"id={rid} from finding")
+            flash("Task created, due in 30 days. Assign an owner and adjust the date under Remediation tasks.")
+        return redirect(url_for("dashboard"))
+
+    # evidence: encrypted at rest inside the database, so backups include it
+    def evidence_list(name, rid):
+        if name not in ENTITIES or not rid: return []
+        return db().execute("SELECT id, filename, size, uploaded, uploader FROM evidence WHERE entity=? AND rid=? ORDER BY id", (name, rid)).fetchall()
+    app.jinja_env.globals["evidence_list"] = evidence_list
+
+    def safe_name(n):
+        n = re.sub(r"[^A-Za-z0-9._ -]", "_", os.path.basename((n or "").replace("\\", "/")))[:80].strip(" .")
+        return n or "file"
+
+    @app.route("/e/<name>/<int:rid>/evidence", methods=["POST"])
+    @role_required("admin", "editor")
+    def evidence_upload(name, rid):
+        ent(name)
+        if not db().execute(f"SELECT 1 FROM {name} WHERE id=?", (rid,)).fetchone(): abort(404)
+        back = redirect(url_for("eform", name=name, rid=rid) + "#evidence")
+        f = request.files.get("file")
+        if not f or not f.filename: flash("Choose a file first."); return back
+        fn = safe_name(f.filename); ext = fn.rsplit(".", 1)[-1].lower() if "." in fn else ""
+        if ext not in EVIDENCE_TYPES: flash("Allowed file types: PDF, PNG, JPG, TXT, CSV."); return back
+        data = f.read(EVIDENCE_MAX + 1)
+        if len(data) > EVIDENCE_MAX: flash("That file is larger than 5 MB."); return back
+        if not data: flash("That file is empty."); return back
+        mime, magic = EVIDENCE_TYPES[ext]
+        if not data.startswith(magic): flash("The file contents do not match its type."); return back
+        if ext in ("txt", "csv"):
+            try: txt = data.decode("utf-8")
+            except UnicodeDecodeError: flash("Text files must be UTF-8."); return back
+            if looks_like_phi(txt): flash("That file looks like it contains personal identifiers. Remove them: this tool must not hold PHI. Nothing was saved."); return back
+        if db().execute("SELECT COUNT(*) FROM evidence WHERE entity=? AND rid=?", (name, rid)).fetchone()[0] >= EVIDENCE_PER_RECORD:
+            flash(f"Up to {EVIDENCE_PER_RECORD} files per record."); return back
+        eid = db().execute("INSERT INTO evidence(entity,rid,filename,mime,size,uploaded,uploader,data) VALUES(?,?,?,?,?,?,?,?)",
+                           (name, rid, fn, mime, len(data), date.today().isoformat(), session["user"], fernet.encrypt(data))).lastrowid
+        db().commit(); audit("evidence_added", f"{name}#{rid} file#{eid}"); flash(f"Attached {fn}.")
+        return back
+
+    @app.route("/evidence/<int:eid>")
+    def evidence_get(eid):
+        r = db().execute("SELECT * FROM evidence WHERE id=?", (eid,)).fetchone()
+        if not r: abort(404)
+        try: data = fernet.decrypt(bytes(r["data"]))
+        except Exception: abort(500)
+        audit("evidence_viewed", f"file#{eid}")
+        return Response(data, mimetype=r["mime"].split(";")[0], headers={"Content-Disposition": f'attachment; filename="{r["filename"]}"',
+                        "X-Content-Type-Options": "nosniff", "Cache-Control": "no-store"})
+
+    @app.route("/evidence/<int:eid>/delete", methods=["POST"])
+    @role_required("admin")
+    def evidence_delete(eid):
+        r = db().execute("SELECT entity, rid FROM evidence WHERE id=?", (eid,)).fetchone()
+        if not r: abort(404)
+        db().execute("DELETE FROM evidence WHERE id=?", (eid,)); db().commit(); audit("evidence_deleted", f"file#{eid}")
+        flash("Attachment removed.")
+        return redirect(url_for("eform", name=r["entity"], rid=r["rid"]) + "#evidence")
+
+    # CSV import for the bulk lists
+    def import_cols(name):
+        return [f for f in ENTITIES[name][1] if f[2] != "area" or f[0] == "notes"]
+
+    @app.route("/e/<name>/template.csv")
+    @role_required("admin", "editor")
+    def import_template(name):
+        if name not in IMPORTABLE: abort(404)
+        import csv, io
+        buf = io.StringIO(); w = csv.writer(buf); w.writerow([f[1] for f in import_cols(name)])
+        return Response(buf.getvalue(), mimetype="text/csv", headers={"Content-Disposition": f'attachment; filename="{name}-template.csv"'})
+
+    @app.route("/e/<name>/import", methods=["GET", "POST"])
+    @role_required("admin", "editor")
+    def import_csv(name):
+        import csv, io
+        if name not in IMPORTABLE: abort(404)
+        title, _fields = ent(name); cols = import_cols(name)
+        if request.method == "POST":
+            f = request.files.get("file")
+            if not f or not f.filename: flash("Choose a CSV file first."); return redirect(url_for("import_csv", name=name))
+            try: text = f.read(1 << 20).decode("utf-8-sig")
+            except UnicodeDecodeError: flash("The file must be saved as UTF-8 CSV."); return redirect(url_for("import_csv", name=name))
+            rd = csv.reader(io.StringIO(text)); rows = list(rd)
+            if len(rows) < 2: flash("The file has no data rows."); return redirect(url_for("import_csv", name=name))
+            if len(rows) > 501: flash("Up to 500 rows at a time."); return redirect(url_for("import_csv", name=name))
+            norm = lambda s: re.sub(r"[^a-z0-9]", "", s.lower())
+            lookup = {}
+            for fld in cols: lookup[norm(fld[0])] = fld; lookup[norm(fld[1])] = fld
+            idx = {}
+            for i, h in enumerate(rows[0]):
+                if norm(h) in lookup: idx[lookup[norm(h)][0]] = i
+            if not idx: flash("No column headings matched. Download the template and use its first row."); return redirect(url_for("import_csv", name=name))
+            good, bad = [], 0
+            for r in rows[1:]:
+                if not any(c.strip() for c in r): continue
+                vals, ok = {}, True
+                for fld in cols:
+                    k, label, t, opts = fld
+                    v = (r[idx[k]].strip()[:2000] if k in idx and idx[k] < len(r) else "")
+                    if looks_like_phi(v):
+                        flash("A value looks like it contains personal identifiers (SSN, email, phone). Nothing was imported: remove them and try again."); return redirect(url_for("import_csv", name=name))
+                    if t == "select" and v not in opts:
+                        m = [o for o in opts if o.lower() == v.lower()]; v = m[0] if m else ""
+                    if t == "date" and v:
+                        try: date.fromisoformat(v)
+                        except ValueError: ok = False
+                    if t == "int": v = v[:9] if v.isdigit() else ""
+                    vals[k] = v
+                if ok and any(vals.values()): good.append(vals)
+                else: bad += 1
+            names = [c[0] for c in ENTITIES[name][1]]
+            for vals in good:
+                row = [enc(vals.get(n, "")) if n == "notes" and name != "incidents" else vals.get(n, "") for n in names]
+                db().execute(f"INSERT INTO {name}({','.join(names)}) VALUES({','.join('?'*len(names))})", row)
+            db().commit(); audit(f"{name}_imported", f"rows={len(good)}")
+            flash(f"Imported {len(good)} row(s)." + (f" Skipped {bad} with an invalid date or no data." if bad else ""))
+            return redirect(url_for("elist", name=name))
+        return render_template("import.html", name=name, title=title, cols=cols)
 
     # ---------------- admin
     @app.route("/audit")
@@ -985,6 +1191,8 @@ def init_db(c):
     CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY, ts TEXT, user TEXT, action TEXT, detail TEXT, prev TEXT, hash TEXT);
     CREATE TABLE IF NOT EXISTS answers(qid TEXT PRIMARY KEY, status TEXT, notes TEXT, updated TEXT);
     CREATE TABLE IF NOT EXISTS policies(key TEXT PRIMARY KEY, body TEXT, adopted_on TEXT, reviewed_on TEXT, approved_by TEXT);
+    CREATE TABLE IF NOT EXISTS score_history(day TEXT PRIMARY KEY, score INTEGER, high INTEGER, med INTEGER);
+    CREATE TABLE IF NOT EXISTS evidence(id INTEGER PRIMARY KEY, entity TEXT, rid INTEGER, filename TEXT, mime TEXT, size INTEGER, uploaded TEXT, uploader TEXT, data BLOB);
     """)
     for tbl, cols in (("users", {"must_change": "INTEGER DEFAULT 0", "mfa_secret": "TEXT", "mfa_last": "INTEGER DEFAULT 0", "recovery": "TEXT"}), ("audit", {"kver": "INTEGER DEFAULT 0"})):
         have = {r[1] for r in c.execute(f"PRAGMA table_info({tbl})")}

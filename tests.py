@@ -169,7 +169,7 @@ class T(unittest.TestCase):
     def test_terms_public_and_acknowledged_at_setup(self):
         r = self.c.get("/terms")
         self.assertEqual(r.status_code, 200)
-        self.assertIn(b"DISCLAIMER OF WARRANTIES", r.data)
+        self.assertIn(b"MIT License", r.data)
         self.assertIn(b"license terms", self.c.get("/setup").data)
 
     def pick(self, code):
@@ -731,6 +731,84 @@ class T(unittest.TestCase):
             self.assertTrue(looks_like_phi(s), s)
         for s in ("latency spiked to 20 ms spike", "Replaced 2 drives in the NAS", "Dr. on call", "Vendor ms patch applied"):
             self.assertFalse(looks_like_phi(s), s)
+
+
+class Engagement(unittest.TestCase):
+    setUp, tok, setup_admin, login, post, login_as = T.setUp, T.tok, T.setup_admin, T.login, T.post, T.login_as
+    def up(self):
+        self.setup_admin(); self.login()
+
+    def test_deadlines_page_and_ics(self):
+        self.up()
+        self.post("/e/workforce/new", name="Sam", role="Hygienist", hired_on="2020-01-01", last_training="2020-02-01", access_revoked_on="", notes="")
+        r = self.c.get("/deadlines"); self.assertEqual(r.status_code, 200)
+        self.assertIn(b"HIPAA training: Sam", r.data); self.assertIn(b"overdue", r.data)
+        ics = self.c.get("/deadlines.ics")
+        self.assertEqual(ics.status_code, 200); self.assertTrue(ics.data.startswith(b"BEGIN:VCALENDAR"))
+        self.assertIn(b"HIPAA training: Sam", ics.data); self.assertIn(b"BEGIN:VEVENT", ics.data)
+        self.assertIn(b"Coming up", self.c.get("/").data)
+
+    def test_score_history_recorded(self):
+        self.up(); self.c.get("/")
+        with sqlite3.connect(os.path.join(self.d, "hipaa_ready.db")) as c:
+            c.execute("INSERT INTO score_history VALUES('2020-01-01', 10, 5, 5)")
+        body = self.c.get("/").get_data(as_text=True)
+        self.assertIn("Score history", body); self.assertIn("since 2020-01-01", body)
+        with sqlite3.connect(os.path.join(self.d, "hipaa_ready.db")) as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM score_history WHERE day=date('now','localtime')").fetchone()[0], 1)
+
+    def test_finding_to_task_once(self):
+        self.up()
+        self.post("/findings/task", msg="Policy not adopted: Access Control")
+        self.post("/findings/task", msg="Policy not adopted: Access Control")
+        with sqlite3.connect(os.path.join(self.d, "hipaa_ready.db")) as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM tasks WHERE title LIKE 'Fix: Policy not adopted%'").fetchone()[0], 1)
+        self.assertEqual(self.post("/findings/task", msg="call 555-123-4567").status_code, 400)
+
+    def evup(self, name, rid, fn, data):
+        return self.c.post(f"/e/{name}/{rid}/evidence", data=dict(csrf=self.tok("/"), file=(io.BytesIO(data), fn)), content_type="multipart/form-data")
+
+    def test_evidence_roundtrip_encrypted(self):
+        self.up(); self.post("/e/baas/new", vendor="Acme", service="EHR", signed_on="2025-01-01", renew_on="", contact="", notes="")
+        pdf = b"%PDF-1.4 signed baa body " * 20
+        self.assertEqual(self.evup("baas", 1, "../baa.pdf", pdf).status_code, 302)
+        r = self.c.get("/evidence/1")
+        self.assertEqual(r.data, pdf); self.assertEqual(r.headers["X-Content-Type-Options"], "nosniff")
+        self.assertIn("attachment", r.headers["Content-Disposition"]); self.assertNotIn("..", r.headers["Content-Disposition"])
+        with open(os.path.join(self.d, "hipaa_ready.db"), "rb") as f: self.assertNotIn(b"signed baa body", f.read())
+        self.assertIn(b"baa.pdf", self.c.get("/e/baas/1").data)
+
+    def test_evidence_rejections(self):
+        self.up(); self.post("/e/baas/new", vendor="Acme", service="", signed_on="", renew_on="", contact="", notes="")
+        for fn, data in (("x.exe", b"MZ"), ("x.pdf", b"not a pdf"), ("x.txt", b"ssn 123-45-6789"), ("big.pdf", b"%PDF-" + b"0" * (5 << 20))):
+            self.evup("baas", 1, fn, data)
+        with sqlite3.connect(os.path.join(self.d, "hipaa_ready.db")) as c:
+            self.assertEqual(c.execute("SELECT COUNT(*) FROM evidence").fetchone()[0], 0)
+
+    def test_viewer_cannot_upload(self):
+        self.up(); self.post("/e/baas/new", vendor="Acme", service="", signed_on="", renew_on="", contact="", notes="")
+        self.post("/users", act="add", username="view", password=PW, role="viewer")
+        v = self.app.test_client(); self.login_as(v, "view")
+        t = re.search(r'name="csrf" value="(\w+)"', v.get("/e/baas").get_data(as_text=True)).group(1)
+        r = v.post("/e/baas/1/evidence", data=dict(csrf=t, file=(io.BytesIO(b"%PDF-1"), "a.pdf")), content_type="multipart/form-data")
+        self.assertEqual(r.status_code, 403)
+
+    def csvup(self, name, text):
+        return self.c.post(f"/e/{name}/import", data=dict(csrf=self.tok("/"), file=(io.BytesIO(text.encode()), "x.csv")), content_type="multipart/form-data", follow_redirects=True)
+
+    def test_csv_import(self):
+        self.up()
+        r = self.csvup("workforce", "Name,Role,Hired,Last HIPAA training\nSam,Hygienist,2021-03-01,2025-01-05\nPat,Assistant,not-a-date,\n")
+        self.assertIn(b"Imported 1 row", r.data); self.assertIn(b"Skipped 1", r.data)
+        self.assertIn(b"Sam", self.c.get("/e/workforce").data)
+        r = self.csvup("assets", "Asset name,Type,Encrypted?\nFront desk PC,Workstation,yes\n")
+        self.assertIn(b"Imported 1", r.data); self.assertIn(b"Front desk PC", self.c.get("/e/assets").data)
+
+    def test_csv_import_blocks_phi_and_bad_targets(self):
+        self.up()
+        r = self.csvup("tasks", "Task,Owner\nCall 555-123-4567,Sam\n")
+        self.assertIn(b"Nothing was imported", r.data)
+        self.assertEqual(self.c.get("/e/incidents/import").status_code, 404)
 
 
 if __name__ == "__main__":

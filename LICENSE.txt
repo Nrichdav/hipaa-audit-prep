@@ -1,53 +1,24 @@
-HIPAA AUDIT PREP TRACKER - SOFTWARE LICENSE AGREEMENT
-Version 1.0 (DRAFT - not reviewed by a licensed attorney; see LEGAL-REVIEW.md)
+MIT License
 
-Copyright (c) 2026 [LICENSOR LEGAL NAME - ideally a Washington LLC]. All rights reserved.
+Copyright (c) 2026 Richard Davidson
 
-This is a legal agreement between [LICENSOR LEGAL NAME] ("Licensor") and the practice that installs or uses the software ("Licensee"). By installing or using the Software, or by accepting the setup notice, Licensee agrees to these terms.
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
 
-1. DEFINITIONS
-"Software" means HIPAA Audit Prep Tracker, its state modules, templates, documentation and updates. "Practice" means the single legal entity (and the locations it lists on its order) that holds a license.
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
 
-2. LICENSE GRANT
-Licensor grants Licensee a non-exclusive, non-transferable, non-sublicensable license to install and use one copy of the Software per licensed Practice on computers the Practice controls, solely for the Practice's internal HIPAA compliance record-keeping. A free evaluation license of 30 days is granted for trial; continued use after that requires a paid license.
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
-3. RESTRICTIONS
-Licensee will not: (a) resell, rent, lend, sublicense or distribute the Software; (b) host or operate it as a service for anyone else (including serving other practices or clients, which requires a separate reseller agreement); (c) remove copyright, license or disclaimer notices; (d) copy the policy templates, question sets or state modules for use in a competing product; (e) reverse engineer or decompile the Software except where applicable law forbids this restriction; (f) enter patient names, protected health information (PHI) or other patient identifiers into the Software; or (g) use the Software unlawfully.
-
-4. OPEN-SOURCE COMPONENTS
-The Software includes third-party components under their own licenses, listed in THIRD-PARTY-NOTICES.md. Those licenses govern those components. Nothing here limits rights those licenses grant.
-
-5. NO PHI; NO BUSINESS ASSOCIATE RELATIONSHIP
-The Software runs on Licensee's own equipment. Licensor does not host, receive, store, access or transmit Licensee's data, and the Software sends no data to Licensor. Licensor is therefore not Licensee's business associate. Licensee will not send Licensor any PHI (including in support requests, screenshots, backups or logs). If Licensee needs support that requires access to Licensee's data, the parties must first sign a business associate agreement; Licensor may decline. Licensor may suspend support if PHI is sent in violation of this section.
-
-6. NOT LEGAL ADVICE; NO CERTIFICATION
-The Software is a self-assessment and record-keeping tool. It is not legal, compliance or security advice; it creates no attorney-client relationship; it does not certify, guarantee or assess Licensee's compliance with HIPAA, state law or any other law; and it is not approved or endorsed by HHS, OCR or any government body. Policy templates, questions, deadlines and state modules are general information that may be incomplete or out of date. Licensee is solely responsible for its own compliance, for the accuracy of what it records, for having its policies reviewed by qualified counsel, and for decisions it makes using the Software.
-
-7. UPDATES AND CONTENT
-Licensor may offer updates (including regulatory and state-module content updates) under a paid subscription stated on Licensee's order. Licensor will make reasonable efforts to update content but does not promise that any content is current, complete or error-free, or that any law or rule will be covered. Licensor may add, change or discontinue state modules.
-
-8. FEES AND REFUNDS
-Fees are as stated on the order and are due in advance. Licensee may request a refund within 30 days of first purchase, if it stops using the Software. Otherwise fees are non-refundable except where law requires.
-
-9. LICENSEE DATA AND BACKUPS
-Licensee owns the records it enters. Licensee is responsible for backing up the Software's data folder (database and key files together), for securing the computer it runs on (including disk encryption, operating-system updates, access control and physical security), and for protecting account passwords. Lost keys or backups cannot be recovered by Licensor.
-
-10. OWNERSHIP
-Licensor and its licensors own the Software and all intellectual property in it. No rights are granted except those stated. Feedback may be used by Licensor without obligation.
-
-11. DISCLAIMER OF WARRANTIES
-TO THE FULLEST EXTENT PERMITTED BY LAW, THE SOFTWARE IS PROVIDED "AS IS" AND "AS AVAILABLE" WITHOUT WARRANTIES OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE, ACCURACY, NON-INFRINGEMENT, AND ANY WARRANTY THAT THE SOFTWARE WILL MAKE LICENSEE COMPLY WITH HIPAA OR ANY LAW, PASS ANY AUDIT OR INVESTIGATION, OR PREVENT ANY SECURITY INCIDENT OR BREACH.
-
-12. LIMITATION OF LIABILITY
-TO THE FULLEST EXTENT PERMITTED BY LAW: (a) LICENSOR WILL NOT BE LIABLE FOR INDIRECT, INCIDENTAL, SPECIAL, CONSEQUENTIAL, EXEMPLARY OR PUNITIVE DAMAGES, OR FOR LOST PROFITS, LOST DATA, REGULATORY FINES OR PENALTIES, BREACH-RESPONSE OR NOTIFICATION COSTS, OR AUDIT OR LITIGATION COSTS, EVEN IF ADVISED OF THEIR POSSIBILITY; AND (b) LICENSOR'S TOTAL LIABILITY FOR ALL CLAIMS WILL NOT EXCEED THE FEES LICENSEE PAID FOR THE SOFTWARE IN THE 12 MONTHS BEFORE THE CLAIM AROSE. THESE LIMITS DO NOT APPLY TO LIABILITY THAT CANNOT BE LIMITED BY LAW, SUCH AS FOR FRAUD OR WILLFUL MISCONDUCT.
-
-13. LICENSEE INDEMNITY
-Licensee will defend and indemnify Licensor against third-party claims arising from Licensee's breach of Sections 3 or 5 (including entering PHI in violation of these terms) or its unlawful use of the Software, to the extent permitted by law.
-
-14. TERM AND TERMINATION
-This agreement lasts until terminated. Either party may terminate on written notice. Licensor may terminate immediately if Licensee materially breaches it. On termination Licensee stops using the Software but keeps its own exported records. Sections 5, 6, 9-13 and 15 survive.
-
-15. GENERAL
-Washington law governs this agreement, without regard to conflict-of-law rules. The state and federal courts located in Washington have exclusive jurisdiction, and each party consents to them. This is the entire agreement about the Software and replaces earlier discussions. If a provision is unenforceable, the rest remains in effect. Licensee may not assign this agreement without Licensor's written consent. Licensor may update these terms for new versions of the Software; continued use of a new version accepts its terms.
-
-Contact: [LICENSOR EMAIL / ADDRESS]
+NOTE: This software is a self-assessment and record-keeping aid. It is not
+legal advice and does not certify HIPAA or any other legal compliance.

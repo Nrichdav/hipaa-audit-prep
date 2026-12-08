@@ -1,7 +1,7 @@
 # Distribution decision (AI-prepared, not legal advice - confirm with a licensed attorney)
 
 ## What is set now
-**Proprietary, all rights reserved, free 30-day evaluation, then a paid per-practice license** (`LICENSE.txt`). Chosen because it is the only choice that keeps every later option open: you can always open-source or dual-license later, but code released under an open-source license cannot be taken back for the versions already released.
+**Now open source under the MIT License** (`LICENSE.txt`). This file is kept as historical context from when a proprietary paid license was considered.
 
 ## Your options
 | Model | Money | Trust/credibility | Risk |

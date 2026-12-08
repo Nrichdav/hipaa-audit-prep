@@ -10,6 +10,7 @@ Choose your state at setup (Users & settings later). All 50 states and DC have a
 
 ## What it does
 Risk analysis (46 items mapped to 45 CFR 164), 12 policy templates, asset inventory, BAA register, workforce training, incident/breach log with 60-day clock, backup-test log, remediation tasks, dashboard of audit findings, printable evidence binder.
+Stay-on-top features: a Deadlines page (training, BAA renewals, policy reviews, backup tests, breach clocks) with calendar (.ics) export, readiness-score history, one-click "+ Task" from any finding, encrypted evidence attachments (PDF/PNG/JPG/TXT/CSV, 5 MB, stored inside the encrypted-at-rest database and included in backups), and CSV import for assets, vendors, staff and tasks.
 Items from the Jan 2025 HHS Security Rule proposal are tagged "2027-ready". That rule is **not final** (check federalregister.gov / reginfo.gov RIN 0945-AA22).
 
 ## Security design
@@ -27,3 +28,6 @@ Full results: `SECURITY-AUDIT.md`.
 It does not certify compliance, give legal advice, or replace a qualified risk assessor. Policy templates need review by counsel. Not yet implemented: automatic backups, a one-click backup button, multi-practice support, an independent third-party penetration test.
 
 Tests: `.venv/bin/python -m unittest tests`
+
+## License
+MIT (see `LICENSE.txt`). Not legal advice; does not certify HIPAA compliance.
