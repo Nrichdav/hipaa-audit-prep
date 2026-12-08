@@ -24,7 +24,15 @@ Full results: `SECURITY-AUDIT.md`.
 - `--lan` mode forces TLS 1.2+ (cheroot). A self-signed certificate triggers a browser warning; use your own certificate for production.
 - Update packs are Ed25519-signed, strictly validated, version-monotonic, and ignored if corrupt.
 
-## Limits (be honest with clients)
+## Penetration test results
+Full report: [`SECURITY-AUDIT.md`](SECURITY-AUDIT.md) (2026-12-05). This was a self-audit by an AI assistant on throwaway local instances, **not an independent third-party test**. Independent review is welcome.
+
+- **Method:** Bandit static analysis, pip-audit (no known vulnerable dependencies), and live attacks against a running server: CSRF, authorization and role tampering, session theft/replay, login enumeration and brute force, SQL injection, XSS and template injection, SSRF via the update URL, malicious update packs, audit-log forgery, oversized input, concurrency and TLS versions.
+- **Findings:** 13 total. 2 High (sessions survived logout/user deletion; audit-log chain could be forged), 5 Medium (account enumeration, audit flooding, no 2FA, bad update-pack handling, dev server in network mode), 5 Low, 1 regression caught before release. All fixed and covered by regression tests (`test_sec_*`).
+- **Before / after:** deleted-user session 200 -> 302; cookie replay after logout 200 -> 302; login timing 52 ms vs 100 ms -> 106 ms vs 104 ms; forged audit chain "verified" -> "TAMPERING DETECTED"; audit flood +30 rows -> 429 after the limit.
+- **Still open:** same-user attacker and machines without an OS key store, certificate warning in `--lan` mode, inherent limits of PHI pattern-matching, distributed lockout delay. Windows/macOS builds are untested.
+
+## Limits
 It does not certify compliance, give legal advice, or replace a qualified risk assessor. Policy templates need review by counsel. Not yet implemented: automatic backups, a one-click backup button, multi-practice support, an independent third-party penetration test.
 
 Tests: `.venv/bin/python -m unittest tests`

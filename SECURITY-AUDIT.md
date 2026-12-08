@@ -1,7 +1,7 @@
 # Security audit and penetration test: HIPAA Audit Prep Tracker
 
 Date: 2026-12-05. Tester: the repo owner, on their own code, on throwaway local instances with separate data directories (no real data touched).
-**This is not an independent third-party assessment.** It is a thorough self-audit by the same party that wrote much of the code. Get an outside penetration test before selling to clinics (see "Not covered").
+**This is not an independent third-party assessment.** It is a thorough self-audit by the same party that wrote much of the code. An outside penetration test is welcome (see "Not covered").
 
 ## Method
 1. Static analysis: Bandit over all Python; manual review of auth, sessions, crypto, SQL, templates, file/URL handling.
@@ -51,13 +51,13 @@ Anonymous access to all 20 routes (all redirect to sign-in); CSRF (missing, wron
 | R4 | PHI text check is heuristic | **Improved** (honorific + name, street addresses; no false alarms on tested technical wording). **Cannot be fully fixed**: software cannot reliably recognise arbitrary names. Mitigated by notice text and the 'no PHI' design. |
 | R5 | Lockout used to block sign-in | **Fixed for the common case**: the 5-strike lock is per username **and** computer, so an outsider locks only their own address. Sustained guessing (30 failures across any addresses) still locks the account until it expires or an admin presses Unlock. A distributed attacker can still force that lock; the cost is a delay, not data exposure. |
 | R6 | CSP allowed inline styles | **Fixed**: `style-src` uses a per-response nonce; every inline `style=` is rewritten into a class; no inline event handlers remain. (This also exposed that the Print button and the delete/quit confirmations were dead code under the no-script policy; the Print button is removed and confirmations are now required checkboxes.) |
-| R7 | Single update signing key | **Mitigated**: multiple trusted keys are supported for rotation (see UPDATE-PROCESS.md). Key custody remains a process control for the vendor. |
+| R7 | Single update signing key | **Mitigated**: multiple trusted keys are supported for rotation (see UPDATE-PROCESS.md). Key custody remains a process control for the maintainer. |
 | New | No backup | **Added**: Backup page produces a passphrase-encrypted file (database + keys); restore is a command-line action with the program stopped (`python app.py --restore FILE`), and the dashboard flags backups older than 30 days. Restore verified end to end against the real OS key store. |
 
-Remaining open: R1 (same-user attacker, key-store-less machines), R3 (warning without a trusted certificate), R4 (inherent), R5 (distributed lockout delay), and R7 (vendor key custody is a procedure, not code). Windows build and Windows key store are untested.
+Remaining open: R1 (same-user attacker, key-store-less machines), R3 (warning without a trusted certificate), R4 (inherent), R5 (distributed lockout delay), and R7 (maintainer key custody is a procedure, not code). Windows build and Windows key store are untested.
 
-## Not covered (do before selling)
-Independent third-party penetration test; real-browser testing (including the final installer); the Windows/macOS build and installer (untested here); backup/restore procedures; multi-computer load; physical and OS-level security of clinic machines; supply-chain integrity of the build pipeline; accessibility; formal threat model for the vendor side (key custody, release pipeline). Retest after any change to authentication, sessions, updates or crypto.
+## Not covered
+Independent third-party penetration test; real-browser testing (including the final installer); the Windows/macOS build and installer (untested here); backup/restore procedures; multi-computer load; physical and OS-level security of clinic machines; supply-chain integrity of the build pipeline; accessibility; formal threat model for the maintainer side (key custody, release pipeline). Retest after any change to authentication, sessions, updates or crypto.
 
 ## How to re-run
-`.venv/bin/python -m unittest tests` (76 tests, including the security regressions named `test_sec_*`). Pen-test scripts used here were throwaway; the regression tests encode the same attacks.
+`.venv/bin/python -m unittest tests` (84 tests, including the security regressions named `test_sec_*`). Pen-test scripts used here were throwaway; the regression tests encode the same attacks.

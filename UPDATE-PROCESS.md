@@ -1,14 +1,14 @@
-# Yearly update and release process (vendor)
+# Yearly update and release process (maintainer)
 
 ## How updates reach clinics
 A **content pack** (`2027.1.hapack`) is a digitally signed data file. It replaces state modules (and, when HIPAA changes, the federal questions and policy templates). It never touches a clinic's records or edited policies, never runs code, and cannot be installed unless it verifies against the public key shipped with the app (`update_key.pub`).
 
 Delivery options (the app works the same for all):
-1. **Email (recommended if you sell):** send the `.hapack` to paying customers (BCC or a mail service). The clinic goes to Updates, chooses the file, reviews the change list, clicks Install. Works on air-gapped PCs.
-2. **GitHub:** attach the `.hapack` to a Release, or commit `latest.hapack`. A clinic admin may paste the https link into Updates > "Check for updates online" (opt-in; plain download, redirects followed safely). **Use a separate packs-only repository, never the source repo**, until you decide the licensing model. A public repo gives the pack to everyone, which matters if updates are the paid product; email (or a private download link) keeps it for subscribers. The signature stops forgery, not sharing.
+1. **Email:** send the `.hapack` to users who want it (BCC or a mail service). The clinic goes to Updates, chooses the file, reviews the change list, clicks Install. Works on air-gapped PCs.
+2. **GitHub:** attach the `.hapack` to a Release, or commit `latest.hapack`. A clinic admin may paste the https link into Updates > "Check for updates online" (opt-in; plain download, redirects followed safely). A separate packs-only repository keeps release artifacts apart from the source. The signature stops forgery of a pack.
 3. **Manual download link:** any https URL works the same way.
 
-No telemetry: the app never contacts you on its own. You will not know who updated. That is deliberate and is what keeps you outside business-associate status (see `LEGAL-REVIEW.md`).
+No telemetry: the app never contacts you on its own. The maintainer will not know who updated. That is deliberate and is what keeps the project outside business-associate status (see `LEGAL-REVIEW.md`).
 
 ## One-time setup
 1. `python3 tools/keygen.py` creates `private.pem` and `update_key.pub`.
@@ -35,10 +35,10 @@ Issue a pack within days of: a final HIPAA Security Rule, an enacted change to a
 - After installing: a "review these changes" card until an admin or editor confirms. The confirmation is logged (who and when), which is useful audit evidence that the practice stayed current.
 
 ## Obligations to keep in mind (confirm with counsel)
-- The license promises reasonable efforts, not currency (LICENSE.txt section 7). Do not market updates as a guarantee of compliance.
-- If you sell yearly updates, say what they include and when, and that lapsed subscriptions still run on old content with a stale-content warning.
-- Your email list is customer contact data (not PHI). Follow email-marketing rules; updates tied to the product are transactional, but get advice before promotional emails.
-- Never accept a clinic's database or backups for troubleshooting.
+- Updates are provided as-is, with reasonable efforts but no promise of currency. Do not describe them as a guarantee of compliance.
+- Anyone running old content sees a stale-content warning.
+- Any email list is contact data (not PHI). Follow email-marketing rules.
+- Never accept a user's database or backups for troubleshooting.
 
 ## Rotating the signing key (do this before you need to)
 `update_key.pub` may contain **more than one** public key (paste the PEM blocks one after another). A pack is accepted if any installed key verifies it.

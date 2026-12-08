@@ -15,4 +15,4 @@ The Software is built on the following open-source packages. Each remains under 
 | cffi | 2.1.1 | MIT-0 |
 | pycparser | 3.12 | BSD-3-Clause |
 
-`run.sh` installs these from PyPI on the customer's machine; they are not bundled. If you ever ship a bundle (installer, container or `.venv`), include each package's license file in it.
+`run.sh` installs these from PyPI on the user's machine; they are not bundled. If you ever ship a bundle (installer, container or `.venv`), include each package's license file in it.
